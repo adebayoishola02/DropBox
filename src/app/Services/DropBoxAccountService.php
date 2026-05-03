@@ -3,11 +3,14 @@
 namespace App\Services;
 
 use App\Models\DropBoxAccount;
+use App\Models\DropBoxFiles;
+use App\Models\DropBoxFolder;
 use Spatie\Dropbox\Client;
 use Illuminate\Support\Facades\DB;
 use Ramsey\Uuid\Uuid;
 use Illuminate\Support\Facades\Http;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Log;
 
 class DropBoxAccountService
 {
@@ -131,8 +134,16 @@ class DropBoxAccountService
 
     public function delete(DropBoxAccount $account): bool
     {
+
         return DB::transaction(function () use ($account) {
-            return $account->delete(); // or forceDelete() if not soft-deleting
+
+            // Delete All Related Data (Nuclear Option)
+            $this->handleRelatedDataOnDisconnect($account);
+
+            // Delete All Related Data (keep records)
+            // $this->handleRelatedDataOnDisconnectSoft($account);
+
+            return $account->forceDelete(); // or delete() if soft-deleting
         });
     }
 
@@ -167,5 +178,25 @@ class DropBoxAccountService
         $account->save();
 
         return $account;
+    }
+
+    private function handleRelatedDataOnDisconnectSoft(DropBoxAccount $account)
+    {
+        DropBoxFiles::where('account_uuid', $account->uuid)->update(['account_uuid' => null]);
+        DropBoxFolder::where('account_uuid', $account->uuid)->update(['account_uuid' => null]);
+
+        Log::info("Box Account disconnected. Data preserved.", [
+            'account_uuid' => $account->uuid
+        ]);
+    }
+
+    private function handleRelatedDataOnDisconnect(DropBoxAccount $account)
+    {
+        DropBoxFiles::where('account_uuid', $account->uuid)->delete();
+        DropBoxFolder::where('account_uuid', $account->uuid)->delete();
+
+        Log::info("Box Account + all related data deleted.", [
+            'account_uuid' => $account->uuid
+        ]);
     }
 }
